@@ -1,228 +1,357 @@
-import { Component, TemplateRef, OnInit } from '@angular/core';
+import { Component, TemplateRef, inject } from '@angular/core';
 import { BsModalService, BsModalRef } from 'ngx-bootstrap/modal';
-import { TodoListsClient, TodoItemsClient,
-  TodoListDto, TodoItemDto, LookupDto,
-  CreateTodoListCommand, UpdateTodoListCommand,
-  CreateTodoItemCommand, UpdateTodoItemCommand, UpdateTodoItemDetailCommand
+import { TodoStore } from './todo.store';
+import { 
+  TodoListDto, 
+  TodoItemDto, 
+  UpdateTodoListCommand, 
+  UpdateTodoItemCommand,
+  CreateTodoListCommand,
+  CreateTodoItemCommand,
+  UpdateTodoItemDetailCommand
 } from '../web-api-client';
 
 @Component({
   selector: 'app-todo-component',
-  templateUrl: './todo.component.html',
-  styleUrls: ['./todo.component.scss']
-})
-export class TodoComponent implements OnInit {
-  debug = false;
-  lists: TodoListDto[];
-  priorityLevels: LookupDto[];
-  selectedList: TodoListDto;
-  selectedItem: TodoItemDto;
-  newListEditor: any = {};
-  listOptionsEditor: any = {};
-  itemDetailsEditor: any = {};
-  newListModalRef: BsModalRef;
-  listOptionsModalRef: BsModalRef;
-  deleteListModalRef: BsModalRef;
-  itemDetailsModalRef: BsModalRef;
+  standalone: false,
+  styleUrls: ['./todo.component.scss'],
+  template: `
+    <h1>Todo</h1>
 
-  constructor(
-    private listsClient: TodoListsClient,
-    private itemsClient: TodoItemsClient,
-    private modalService: BsModalService
-  ) {}
-
-  ngOnInit(): void {
-    this.listsClient.getTodoLists().subscribe(
-      result => {
-        this.lists = result.lists;
-        this.priorityLevels = result.priorityLevels;
-        if (this.lists.length) {
-          this.selectedList = this.lists[0];
+    <p>This is a complex todo list component.</p>
+    @if(!store.lists().length && store.isLoading()){
+    <p><em>Loading...</em></p>
+    }
+    @else{
+    <div>
+      <div class="row">
+        <div class="col-sm-4">
+          <div class="clearfix">
+            <h2 class="float-start">Lists</h2>
+            <button class="btn btn-default float-end" title="New List..." (click)="showNewListModal(newListModalTemplate)">
+              <i class="bi bi-journal-plus"></i>
+            </button>
+          </div>
+          <ul class="list-group">
+            @for (list of store.lists(); track list.id; let i = $index) {
+            <li class="list-group-item" [ngClass]="{ 'active': store.selectedList()?.id === list.id }" (click)="store.selectList(list.id!)">
+              <div class="clearfix">
+                <div class="float-start">
+                  {{ list.title }}
+                </div>
+                <div class="float-end text-right">
+                  <span class="badge badge-light">{{ store.remainingItems(list) }}</span>
+                </div>
+              </div>
+            </li>
+            }
+          </ul>
+        </div>
+        @if (store.selectedList(); as selectedList) {
+        <div class="col-sm-8">
+          <div class="clearfix">
+            <h2 class="float-start">{{ selectedList.title }}</h2>
+            <button id="listOptions" class="btn btn-default float-end" title="List Options..."
+              (click)="showListOptionsModal(listOptionsModalTemplate)">
+              <i class="bi bi-three-dots-vertical"></i>
+            </button>
+          </div>
+          <ul id="todo-items" class="list-group mb-2">
+            @for (item of selectedList.items; track item.id;let i = $index) {
+            <li class="list-group-item">
+              <div class="d-flex">
+                <div class="todo-item-checkbox">
+                  <input type="checkbox" [(ngModel)]="item.done" (change)="updateItem(item)" />
+                </div>
+                <div class="flex-fill">
+                  @if(store.selectedItemId() === item.id){
+                  <input id="{{ 'itemTitle' + i }}" type="text" class="form-control item-input-control"
+                    [(ngModel)]="item.title" (keyup.enter)="updateItem(item, true)" (blur)="updateItem(item)"
+                    autofocus="autofocus" maxlength="200" />
+                  }
+                  @else {
+                  <div class="todo-item-title" [ngClass]="{ 'done-todo': item.done }"
+                    (click)="editItem(item, 'itemTitle' + i)" class="form-control item-input-control">
+                    <span>{{ item.title }}</span>
+                  </div>
+                  }
+                </div>
+                <div class="todo-item-commands">
+                  @if(item.id != 0){
+                  <button (click)="showItemDetailsModal(itemDetailsModalTemplate, item)" class="btn btn-default btn-xs"
+                    role="button">
+                    <i class="bi bi-three-dots-vertical"></i>
+                  </button>
+                  }
+                </div>
+              </div>
+            </li>
+            }
+            <li class="list-group-item" (click)="addItem()">
+              <button class="btn btn-default">Add Item...</button>
+            </li>
+          </ul>
+        </div>
         }
-      },
-      error => console.error(error)
-    );
-  }
+      </div>
+    </div>
+    }
+
+    <ng-template #listOptionsModalTemplate>
+      <div class="modal-header">
+        <h4 class="modal-title pull-left">List Options</h4>
+        <button type="button" class="close btn-close pull-right" aria-label="Close" (click)="listOptionsModalRef?.hide()">
+          <span aria-hidden="true" class="visually-hidden">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="inputListTitle">Title</label>
+          <input type="text" class="form-control" id="inputListTitle" placeholder="List name..."
+            [(ngModel)]="store.listOptionsEditor().title" (keyup.enter)="updateListOptions()" maxlength="200" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="clearfix">
+          <div class="float-start">
+            <button class="btn btn-default text-danger" (click)="confirmDeleteList(deleteListModalTemplate)">Delete</button>
+          </div>
+          <div class="float-end">
+            <button class="btn btn-default" (click)="listOptionsModalRef?.hide()">Cancel</button>
+            <button class="btn btn-primary" (click)="updateListOptions()">Update</button>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <ng-template #itemDetailsModalTemplate>
+      <div class="modal-header">
+        <h4 class="modal-title pull-left">Item Details</h4>
+        <button type="button" class="close btn-close pull-right" aria-label="Close" (click)="itemDetailsModalRef?.hide()">
+          <span aria-hidden="true" class="visually-hidden">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form">
+          <div class="form-group">
+            <label for="list">List</label>
+            <select class="form-control" [(ngModel)]="store.itemDetailsEditor().listId">
+              @for (list of store.lists(); track list.id) {
+              <option [ngValue]="list.id">{{ list.title }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="priority">Priority</label>
+            <select class="form-control" [(ngModel)]="store.itemDetailsEditor().priority">
+              @for (level of store.priorityLevels(); track level.id) {
+              <option [ngValue]="level.id">{{ level.title }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="note">Note</label>
+            <textarea id="note" class="form-control" rows="3" [(ngModel)]="store.itemDetailsEditor().note"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="clearfix">
+          <div class="float-start">
+            <button class="btn btn-default text-danger" (click)="deleteItem()">Delete</button>
+          </div>
+          <div class="float-end">
+            <button class="btn btn-default" (click)="itemDetailsModalRef?.hide()">Cancel</button>
+            <button class="btn btn-primary" (click)="updateItemDetails()">Update</button>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <ng-template #deleteListModalTemplate>
+      <div class="modal-header">
+        <h4 class="modal-title pull-left">Delete "{{ store.selectedList()?.title }}"?</h4>
+        <button type="button" class="close btn-close pull-right" aria-label="Close" (click)="deleteListModalRef?.hide()">
+          <span aria-hidden="true" class="visually-hidden">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p>All items will be permanently deleted. </p>
+      </div>
+      <div class="modal-footer clearfix">
+        <div class="float-end">
+          <button type="button" class="btn btn-default" (click)="deleteListModalRef?.hide()">Cancel</button>
+          <button type="button" class="btn btn-danger" (click)="deleteListConfirmed()">Delete</button>
+        </div>
+      </div>
+    </ng-template>
+
+    <ng-template #newListModalTemplate>
+      <div class="modal-header">
+        <h4 class="modal-title pull-left">New List</h4>
+        <button type="button" class="close btn-close pull-right" aria-label="Close" (click)="newListCancelled()">
+          <span aria-hidden="true" class="visually-hidden">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="title">Title</label>
+          <input type="text" class="form-control" id="title" placeholder="List title..." 
+            [(ngModel)]="store.newListEditor().title"
+            [ngClass]="{ 'is-invalid': store.newListEditor().error }" 
+            (keyup.enter)="addList()" maxlength="200" />
+          @if(store.newListEditor().error){
+          <div class="invalid-feedback">
+            {{ store.newListEditor().error }}
+          </div>
+          }
+        </div>
+      </div>
+      <div class="modal-footer clearfix">
+        <div class="float-end">
+          <button class="btn btn-default" (click)="newListCancelled()">Cancel</button>
+          <button class="btn btn-primary" (click)="addList()">Create</button>
+        </div>
+      </div>
+    </ng-template>
+  `
+})
+export class TodoComponent {
+  readonly store = inject(TodoStore);
+  private modalService = inject(BsModalService);
+
+  newListModalRef?: BsModalRef;
+  listOptionsModalRef?: BsModalRef;
+  deleteListModalRef?: BsModalRef;
+  itemDetailsModalRef?: BsModalRef;
 
   // Lists
-  remainingItems(list: TodoListDto): number {
-    return list.items.filter(t => !t.done).length;
-  }
-
   showNewListModal(template: TemplateRef<any>): void {
     this.newListModalRef = this.modalService.show(template);
-    setTimeout(() => document.getElementById('title').focus(), 250);
+    setTimeout(() => document.getElementById('title')?.focus(), 250);
   }
 
   newListCancelled(): void {
-    this.newListModalRef.hide();
-    this.newListEditor = {};
+    this.newListModalRef?.hide();
+    this.store.clearNewListEditor();
   }
 
   addList(): void {
-    const list = {
-      id: 0,
-      title: this.newListEditor.title,
-      items: []
-    } as TodoListDto;
-
-    this.listsClient.createTodoList(list as CreateTodoListCommand).subscribe(
-      result => {
-        list.id = result;
-        this.lists.push(list);
-        this.selectedList = list;
-        this.newListModalRef.hide();
-        this.newListEditor = {};
-      },
-      error => {
-        const errors = JSON.parse(error.response).errors;
-
-        if (errors && errors.Title) {
-          this.newListEditor.error = errors.Title[0];
-        }
-
-        setTimeout(() => document.getElementById('title').focus(), 250);
-      }
-    );
+    const title = this.store.newListEditor().title;
+    if (!title) return;
+    
+    const command = new CreateTodoListCommand({ title });
+    this.store.createList(command);
+    this.newListModalRef?.hide();
   }
 
   showListOptionsModal(template: TemplateRef<any>) {
-    this.listOptionsEditor = {
-      id: this.selectedList.id,
-      title: this.selectedList.title
-    };
-
+    const selectedList = this.store.selectedList();
+    if (!selectedList) return;
+    
+    this.store.setListOptionsEditor(selectedList);
     this.listOptionsModalRef = this.modalService.show(template);
   }
 
   updateListOptions() {
-    const list = this.listOptionsEditor as UpdateTodoListCommand;
-    this.listsClient.updateTodoList(this.selectedList.id, list).subscribe(
-      () => {
-        (this.selectedList.title = this.listOptionsEditor.title),
-          this.listOptionsModalRef.hide();
-        this.listOptionsEditor = {};
-      },
-      error => console.error(error)
-    );
+    const selectedList = this.store.selectedList();
+    const editor = this.store.listOptionsEditor();
+    if (!selectedList || !editor.id || !editor.title) return;
+    
+    const command = new UpdateTodoListCommand({ id: editor.id, title: editor.title });
+    this.store.updateList({ id: editor.id, command });
+    this.listOptionsModalRef?.hide();
   }
 
   confirmDeleteList(template: TemplateRef<any>) {
-    this.listOptionsModalRef.hide();
+    this.listOptionsModalRef?.hide();
     this.deleteListModalRef = this.modalService.show(template);
   }
 
   deleteListConfirmed(): void {
-    this.listsClient.deleteTodoList(this.selectedList.id).subscribe(
-      () => {
-        this.deleteListModalRef.hide();
-        this.lists = this.lists.filter(t => t.id !== this.selectedList.id);
-        this.selectedList = this.lists.length ? this.lists[0] : null;
-      },
-      error => console.error(error)
-    );
+    const selectedList = this.store.selectedList();
+    if (!selectedList?.id) return;
+    
+    this.store.deleteList(selectedList.id);
+    this.deleteListModalRef?.hide();
   }
 
   // Items
   showItemDetailsModal(template: TemplateRef<any>, item: TodoItemDto): void {
-    this.selectedItem = item;
-    this.itemDetailsEditor = {
-      ...this.selectedItem
-    };
-
+    this.store.setItemDetailsEditor(item);
     this.itemDetailsModalRef = this.modalService.show(template);
   }
 
   updateItemDetails(): void {
-    const item = this.itemDetailsEditor as UpdateTodoItemDetailCommand;
-    this.itemsClient.updateTodoItemDetail(this.selectedItem.id, item).subscribe(
-      () => {
-        if (this.selectedItem.listId !== this.itemDetailsEditor.listId) {
-          this.selectedList.items = this.selectedList.items.filter(
-            i => i.id !== this.selectedItem.id
-          );
-          const listIndex = this.lists.findIndex(
-            l => l.id === this.itemDetailsEditor.listId
-          );
-          this.selectedItem.listId = this.itemDetailsEditor.listId;
-          this.lists[listIndex].items.push(this.selectedItem);
-        }
-
-        this.selectedItem.priority = this.itemDetailsEditor.priority;
-        this.selectedItem.note = this.itemDetailsEditor.note;
-        this.itemDetailsModalRef.hide();
-        this.itemDetailsEditor = {};
-      },
-      error => console.error(error)
-    );
+    const selectedItem = this.store.selectedItem();
+    const editor = this.store.itemDetailsEditor();
+    if (!selectedItem?.id) return;
+    
+    const command = new UpdateTodoItemDetailCommand({
+      listId: editor.listId,
+      priority: editor.priority,
+      note: editor.note
+    });
+    this.store.updateItemDetails({ id: selectedItem.id, command });
+    this.itemDetailsModalRef?.hide();
   }
 
   addItem() {
-    const item = {
-      id: 0,
-      listId: this.selectedList.id,
-      priority: this.priorityLevels[0].id,
-      title: '',
-      done: false
-    } as TodoItemDto;
-
-    this.selectedList.items.push(item);
-    const index = this.selectedList.items.length - 1;
-    this.editItem(item, 'itemTitle' + index);
+    this.store.addItem();
+    const selectedList = this.store.selectedList();
+    if (!selectedList?.items) return;
+    
+    const index = selectedList.items.length - 1;
+    setTimeout(() => {
+      this.store.selectItem(0);
+      document.getElementById('itemTitle' + index)?.focus();
+    }, 100);
   }
 
   editItem(item: TodoItemDto, inputId: string): void {
-    this.selectedItem = item;
-    setTimeout(() => document.getElementById(inputId).focus(), 100);
+    this.store.selectItem(item.id ?? null);
+    setTimeout(() => document.getElementById(inputId)?.focus(), 100);
   }
 
   updateItem(item: TodoItemDto, pressedEnter: boolean = false): void {
     const isNewItem = item.id === 0;
 
-    if (!item.title.trim()) {
-      this.deleteItem(item);
+    if (!item.title?.trim()) {
+      this.deleteItem();
       return;
     }
 
     if (item.id === 0) {
-      this.itemsClient
-          .createTodoItem({ title: item.title, listId: this.selectedList.id } as CreateTodoItemCommand)
-        .subscribe(
-          result => {
-            item.id = result;
-          },
-          error => console.error(error)
-        );
+      const selectedList = this.store.selectedList();
+      if (!selectedList?.id) return;
+      
+      const command = new CreateTodoItemCommand({ 
+        title: item.title, 
+        listId: selectedList.id 
+      });
+      this.store.createItem(command);
     } else {
-        this.itemsClient.updateTodoItem(item.id, item as UpdateTodoItemCommand).subscribe(
-        () => console.log('Update succeeded.'),
-        error => console.error(error)
-      );
+      const command = new UpdateTodoItemCommand({ 
+        id: item.id,
+        title: item.title, 
+        done: item.done 
+      });
+      this.store.updateItemOnServer({ id: item.id, command });
     }
-
-    this.selectedItem = null;
 
     if (isNewItem && pressedEnter) {
       setTimeout(() => this.addItem(), 250);
     }
   }
 
-  deleteItem(item: TodoItemDto) {
+  deleteItem() {
+    const selectedItem = this.store.selectedItem();
+    if (!selectedItem) return;
+    
     if (this.itemDetailsModalRef) {
       this.itemDetailsModalRef.hide();
     }
 
-    if (item.id === 0) {
-      const itemIndex = this.selectedList.items.indexOf(this.selectedItem);
-      this.selectedList.items.splice(itemIndex, 1);
-    } else {
-      this.itemsClient.deleteTodoItem(item.id).subscribe(
-        () =>
-          (this.selectedList.items = this.selectedList.items.filter(
-            t => t.id !== item.id
-          )),
-        error => console.error(error)
-      );
-    }
+    this.store.deleteItem(selectedItem);
   }
 }
